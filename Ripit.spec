@@ -1,0 +1,82 @@
+# -*- mode: python ; coding: utf-8 -*-
+# Cross-platform build spec for Ripit.
+#   Windows: pyinstaller Ripit.spec   -> dist/Ripit/Ripit.exe     (bundles bin/)
+#   macOS:   ./build_mac.sh           -> dist_mac/Ripit.app       (bundles bin_mac/)
+#   Linux:   ./build_linux.sh         -> dist_linux/Ripit/Ripit   (bundles bin_linux/)
+# PyInstaller can't cross-compile: build each app on its own OS (the GitHub
+# workflow in .github/workflows/build.yml does all three automatically).
+import os
+import sys
+from PyInstaller.utils.hooks import collect_all
+
+IS_MAC = sys.platform == 'darwin'
+IS_WINDOWS = os.name == 'nt'
+BIN_DIR = 'bin' if IS_WINDOWS else ('bin_mac' if IS_MAC else 'bin_linux')
+
+# Bundle the helper tools if they're present; without them the app falls back
+# to ffmpeg / yt-dlp installed on the system.
+datas = [(BIN_DIR, BIN_DIR)] if os.path.isdir(BIN_DIR) else []
+if not datas:
+    print(f"NOTE: {BIN_DIR}/ not found - building without bundled ffmpeg/yt-dlp.")
+binaries = []
+hiddenimports = []
+tmp_ret = collect_all('customtkinter')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+
+
+a = Analysis(
+    ['ripit.py'],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name='Ripit',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=not IS_MAC,          # UPX breaks macOS code signatures
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,        # native arch of the Mac you build on (arm64 or x86_64)
+    codesign_identity=None,
+    entitlements_file=None,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=not IS_MAC,
+    upx_exclude=[],
+    name='Ripit',
+)
+
+if IS_MAC:
+    app = BUNDLE(
+        coll,
+        name='Ripit.app',
+        icon=None,
+        bundle_identifier='com.dak.ripit',
+        info_plist={
+            'CFBundleName': 'Ripit',
+            'CFBundleDisplayName': 'Ripit',
+            'CFBundleShortVersionString': '1.0.0',
+            'NSHighResolutionCapable': True,
+            'NSRequiresAquaSystemAppearance': False,
+        },
+    )

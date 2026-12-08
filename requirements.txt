@@ -1,0 +1,7 @@
+customtkinter
+yt-dlp
+mutagen
+Pillow
+requests
+beautifulsoup4
+pyinstaller

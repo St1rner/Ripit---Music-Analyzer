@@ -73,12 +73,15 @@ if [[ "${1:-}" == "install" ]]; then
   rm -rf "$DEST" && mkdir -p "$(dirname "$DEST")" "$HOME/.local/bin" "$HOME/.local/share/applications"
   cp -r dist_linux/Ripit "$DEST"
   ln -sf "$DEST/Ripit" "$HOME/.local/bin/ripit"
+  mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"
+  cp assets/ripit.png "$HOME/.local/share/icons/hicolor/512x512/apps/ripit.png"
   cat > "$HOME/.local/share/applications/ripit.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Ripit
 Comment=AIFF audio ripper and Rekordbox metadata tagger
 Exec=$DEST/Ripit
+Icon=ripit
 Terminal=false
 Categories=AudioVideo;Audio;
 EOF

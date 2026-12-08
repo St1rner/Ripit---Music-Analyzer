@@ -18,8 +18,9 @@ BIN_DIR = 'bin' if IS_WINDOWS else ('bin_mac' if IS_MAC else 'bin_linux')
 datas = [(BIN_DIR, BIN_DIR)] if os.path.isdir(BIN_DIR) else []
 if not datas:
     print(f"NOTE: {BIN_DIR}/ not found - building without bundled ffmpeg/yt-dlp.")
+datas.append(('assets', 'assets'))   # app icons (made by: python icon.py)
 binaries = []
-hiddenimports = []
+hiddenimports = ['PIL._tkinter_finder', 'PIL.ImageTk']   # needed for the header logo (CTkImage)
 tmp_ret = collect_all('customtkinter')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
@@ -50,6 +51,7 @@ exe = EXE(
     strip=False,
     upx=not IS_MAC,          # UPX breaks macOS code signatures
     console=False,
+    icon='assets/ripit.ico' if IS_WINDOWS else None,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,        # native arch of the Mac you build on (arm64 or x86_64)
@@ -70,7 +72,7 @@ if IS_MAC:
     app = BUNDLE(
         coll,
         name='Ripit.app',
-        icon=None,
+        icon='assets/ripit.icns',
         bundle_identifier='com.dak.ripit',
         info_plist={
             'CFBundleName': 'Ripit',

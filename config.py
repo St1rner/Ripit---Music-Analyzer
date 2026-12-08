@@ -30,38 +30,38 @@ EXCLUDE_KEYWORDS = {
 }
 
 # --- Theme Palettes ---
+# Ripit's look is "Mocha": dark-roast browns with a latte-cream accent.
+# Light mode ("Latte") is the same family flipped. The theme menu offers
+# System (follows the computer's dark/light setting), Dark and Light.
 THEMES = {
-    "Storm": {
-        "display_name": "Storm (Tokyo Night)",
-        "bg_canvas": "#24283B",
-        "bg_surface": "#1F2335",
-        "accent": "#E0AF68",
-        "hover": "#FF9E64",
-        "text_main": "#C0CAF5",
-        "text_bright": "#D5DDFF",
-        "text_muted": "#565F89"
+    "Dark": {
+        "display_name": "Dark (Mocha)",
+        "bg_canvas": "#241A15",
+        "bg_surface": "#33261F",
+        "accent": "#D8B48C",
+        "hover": "#EACCA6",
+        "text_main": "#E3D2BF",
+        "text_bright": "#F4EADC",
+        "text_muted": "#A88F7B",
+        "mode": "dark",
     },
-    "Velvet": {
-        "display_name": "Velvet (Catppuccin)",
-        "bg_canvas": "#24273A",
-        "bg_surface": "#1E2030",
-        "accent": "#EED49F",
-        "hover": "#F5A97F",
-        "text_main": "#CAD3F5",
-        "text_bright": "#F4DBD6",
-        "text_muted": "#5B6078"
+    "Light": {
+        "display_name": "Light (Latte)",
+        "bg_canvas": "#F7F0E6",
+        "bg_surface": "#ECE1D3",
+        "accent": "#6F4A2E",
+        "hover": "#8A5E3D",
+        "text_main": "#4A3428",
+        "text_bright": "#2B1D16",
+        "text_muted": "#6E5646",
+        "mode": "light",
     },
-    "Espresso": {
-        "display_name": "Espresso (Gruvbox)",
-        "bg_canvas": "#282828",
-        "bg_surface": "#32302F",
-        "accent": "#FABD2F",
-        "hover": "#FE8019",
-        "text_main": "#D5C4A1",
-        "text_bright": "#EBDBB2",
-        "text_muted": "#665C54"
-    }
 }
-THEMES["Storm (Tokyo Night)"] = THEMES["Storm"]
-THEMES["Velvet (Catppuccin)"] = THEMES["Velvet"]
-THEMES["Espresso (Gruvbox)"] = THEMES["Espresso"]
+THEME_CHOICES = ["System", "Dark", "Light"]
+DEFAULT_THEME_CHOICE = "System"
+
+# Older theme names (from earlier versions) map onto the new ones
+for _old in ("Espresso", "Espresso (Java)", "Espresso (Gruvbox)", "Storm", "Storm (Tokyo Night)",
+             "Velvet", "Velvet (Catppuccin)", "Rekordbox Dark", "Dark (Mocha)"):
+    THEMES[_old] = THEMES["Dark"]
+THEMES["Light (Latte)"] = THEMES["Light"]

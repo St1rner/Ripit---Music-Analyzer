@@ -44,8 +44,28 @@ PyInstaller can't cross-compile, so each app is built on its own system:
 On Linux, `./build_linux.sh install` also adds Ripit to your app menu and a
 `ripit` command to your terminal.
 
+The logo (an evil saw blade) is drawn in code by `icon.py`. If you change it,
+run `python icon.py` to refresh the app icons in `assets/` before building.
+
 The tools folders (`bin*/`) aren't in the repo: ffmpeg is over GitHub's 100 MB
 file limit. The build scripts and the GitHub workflow download them per OS.
+
+## Using the library panel
+
+The bottom half of the window is one tree of your folders and tracks:
+
+- **Click a folder** to save rips there. It turns bold and says **Saving here**.
+- **Double-click a folder** (or its arrow) to open it: its tracks are listed
+  underneath, newest first. Home, other drives and USB sticks are at the top level.
+- **New rips appear on their own** and glow until you close Ripit.
+- **Collapse all** folds everything back up.
+- **Progress bar:** shows what Ripit is doing right now. Click it (or **Log**)
+  to see the full log.
+
+## Themes
+
+**System** (default) follows your computer's dark/light setting. **Dark** is
+Mocha (dark roast and latte cream); **Light** is Latte.
 
 ## Tips
 

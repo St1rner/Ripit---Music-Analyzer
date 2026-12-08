@@ -18,6 +18,11 @@ def _selftest(report_path):
     )
     import gui  # noqa: F401  (confirms the whole app imports)
     import scrapers  # noqa: F401
+    import explorer  # noqa: F401
+    import icon
+    icon.app_icon(64), icon.header_images(60)   # logo drawing works
+    from PIL import Image, ImageDraw, ImageTk  # noqa: F401  (icons + header logo)
+    import PIL._tkinter_finder  # noqa: F401  (Pillow's Tk bridge must be bundled)
 
     lines = [f"Ripit self-test on {platform.system()} {platform.machine()}",
              f"Bundled tools folder: {BIN_DIR}"]

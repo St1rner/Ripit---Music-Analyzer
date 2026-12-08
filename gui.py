@@ -6,9 +6,11 @@ import threading
 import tkinter as tk
 from tkinter import filedialog
 import customtkinter as ctk
-from config import THEMES, DEFAULT_MUSIC_DIR
+from config import THEMES, THEME_CHOICES, DEFAULT_THEME_CHOICE, DEFAULT_MUSIC_DIR
 from core.audio import get_ytdlp_path, no_window_kwargs, IS_MAC, IS_WINDOWS, IS_LINUX
 from core.pipeline import process_pipeline, rip_single_track
+from explorer import LibraryExplorer, TextProgressBar
+import icon
 
 # Platform fonts: Segoe UI / Consolas exist only on Windows; macOS uses its system fonts.
 if IS_WINDOWS:
@@ -17,6 +19,15 @@ elif IS_MAC:
     UI_FONT, UI_FONT_HEAVY, MONO_FONT = "Helvetica Neue", "Helvetica Neue", "Menlo"
 else:
     UI_FONT, UI_FONT_HEAVY, MONO_FONT = "DejaVu Sans", "DejaVu Sans", "DejaVu Sans Mono"
+
+
+def _window_icon_photo():
+    """The app icon as a Tk image (Tk reads PNG natively)."""
+    import base64
+    import io
+    buf = io.BytesIO()
+    icon.app_icon(256).save(buf, format="PNG")
+    return tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode("ascii"))
 
 
 def _apply_linux_scaling(root):
@@ -56,12 +67,16 @@ class RipitApp(ctk.CTk):
 
         # --- Appearance & Window Setup ---
         self.title("ripit")
+        self._set_window_icon(self)
         ctk.set_appearance_mode("dark")
         _apply_linux_scaling(self)
-        self.geometry("700x600")
+        self.geometry("700x760")
+        self.minsize(700, 620)
 
         self.is_downloading = False
         self.cancel_requested = False
+        self._log_lines = []        # full log, shown in the Log window
+        self.log_window = None
         self._ui_queue = queue.Queue()
         self._poll_ui_queue()
 
@@ -69,6 +84,18 @@ class RipitApp(ctk.CTk):
         # Header Frame: Title on left, Theme Dropdown and Update Engine on right
         self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.header_frame.pack(fill="x", padx=20, pady=(20, 5))
+
+        # Logo: the evil saw blade (half), drawn for both themes; CTkImage swaps them
+        try:
+            light_logo, dark_logo = icon.header_images(240)
+            self.logo_label = ctk.CTkLabel(
+                self.header_frame,
+                text="",
+                image=ctk.CTkImage(light_image=light_logo, dark_image=dark_logo, size=(60, 30))
+            )
+            self.logo_label.pack(side="left", padx=(0, 10))
+        except Exception:
+            pass  # the logo is decoration: never let it stop the app
 
         self.header = ctk.CTkLabel(
             self.header_frame, 
@@ -78,10 +105,11 @@ class RipitApp(ctk.CTk):
         self.header.pack(side="left")
 
         # Theme Dropdown Menu
-        self.theme_var = tk.StringVar(value="Espresso")
+        self.theme_var = tk.StringVar(value=DEFAULT_THEME_CHOICE)
+        self._system_mode = None
         self.theme_menu = ctk.CTkOptionMenu(
             self.header_frame,
-            values=["Storm", "Velvet", "Espresso"],
+            values=THEME_CHOICES,
             variable=self.theme_var,
             command=self.apply_theme,
             width=110,
@@ -192,22 +220,6 @@ class RipitApp(ctk.CTk):
         )
         self.browse_btn.pack(side="right")
 
-        # Progress Bar
-        self.progress_bar = ctk.CTkProgressBar(
-            self, 
-            width=660
-        )
-        self.progress_bar.set(0)
-        self.progress_bar.pack(padx=20, pady=(10, 2))
-
-        # Status Label
-        self.status_label = ctk.CTkLabel(
-            self,
-            text="Ready",
-            font=(UI_FONT, 12)
-        )
-        self.status_label.pack(padx=20, pady=(2, 4), anchor="w")
-
         # Action Buttons Frame (Start & Cancel)
         self.action_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.action_frame.pack(padx=20, pady=10)
@@ -233,29 +245,82 @@ class RipitApp(ctk.CTk):
         )
         self.cancel_btn.pack(side="left")
 
-        # Log Window
-        self.log_box = ctk.CTkTextbox(
-            self, 
-            width=660, 
-            height=210, 
-            font=(MONO_FONT, 12)
-        )
-        self.log_box.pack(padx=20, pady=(5, 20))
-        self.log_box.configure(state="disabled")
+        # Bottom bar: progress with the live log message inside it + full-log button
+        self.bottom_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.bottom_frame.pack(side="bottom", fill="x", padx=20, pady=(4, 16))
 
-        # Apply initial theme
+        self.log_btn = ctk.CTkButton(
+            self.bottom_frame,
+            text="Log",
+            command=self.open_log_window,
+            width=56,
+            height=30,
+            font=(UI_FONT, 12, "bold"),
+            border_width=1
+        )
+        self.log_btn.pack(side="right", padx=(8, 0))
+
+        self.progress_bar = TextProgressBar(
+            self.bottom_frame, UI_FONT, on_click=self.open_log_window
+        )
+        self.progress_bar.pack(side="left", fill="x", expand=True)
+
+        # Library explorer (folder tree + tracks), fills the rest of the window
+        self.explorer = LibraryExplorer(self, self.dir_path, UI_FONT, UI_FONT_HEAVY)
+        self.explorer.pack(fill="both", expand=True, padx=20, pady=(2, 4))
+
+        # Apply initial theme, then keep following the system setting if chosen
         self.apply_theme(self.theme_var.get())
+        self.after(3000, self._watch_system_theme)
+
+    def _set_window_icon(self, window):
+        """Ripit's saw icon on a window's title bar and taskbar entry."""
+        try:
+            if IS_WINDOWS:
+                # Windows wants an .ico; this also stops CustomTkinter from
+                # swapping in its own default icon a moment after start-up.
+                from core.audio import get_resource_path
+                ico = get_resource_path(os.path.join("assets", "ripit.ico"))
+                if os.path.exists(ico):
+                    window.iconbitmap(ico)
+                    return
+            if not hasattr(self, "_icon_photo"):
+                self._icon_photo = _window_icon_photo()
+            window.iconphoto(window is self, self._icon_photo)
+        except Exception:
+            pass  # an icon is never worth crashing over
+
+    def _system_prefers_light(self):
+        """True when the computer is set to light mode (Windows, macOS, most Linux desktops)."""
+        try:
+            import darkdetect
+            return (darkdetect.theme() or "Dark").lower() == "light"
+        except Exception:
+            return False
+
+    def _resolve_theme(self, choice=None):
+        """Turns the menu choice (System / Dark / Light) into a colour palette."""
+        choice = choice or self.theme_var.get()
+        if choice == "System":
+            choice = "Light" if self._system_prefers_light() else "Dark"
+        return THEMES.get(choice) or THEMES["Dark"]
+
+    def _watch_system_theme(self):
+        """While 'System' is chosen, follow the computer switching dark/light."""
+        try:
+            if self.theme_var.get() == "System":
+                mode = "light" if self._system_prefers_light() else "dark"
+                if mode != self._system_mode:
+                    self.apply_theme("System")
+            self.after(3000, self._watch_system_theme)
+        except Exception:
+            pass
 
     def apply_theme(self, theme_name):
         """Applies dynamic color palette across all widgets."""
-        theme = THEMES.get(theme_name)
-        if not theme:
-            for k, v in THEMES.items():
-                if k.lower().startswith(theme_name.lower()) or theme_name.lower().startswith(k.lower()):
-                    theme = v
-                    break
-        if not theme:
-            return
+        theme = self._resolve_theme(theme_name)
+        self._system_mode = theme.get("mode", "dark")
+        ctk.set_appearance_mode(self._system_mode)
 
         bg_canvas = theme["bg_canvas"]
         bg_surface = theme["bg_surface"]
@@ -323,18 +388,14 @@ class RipitApp(ctk.CTk):
             )
 
         if hasattr(self, "progress_bar"):
-            self.progress_bar.configure(
-                progress_color=accent,
-                fg_color=bg_surface
-            )
+            self.progress_bar.set_colors(bg_canvas, bg_surface, accent, text_bright, text_muted)
 
-        if hasattr(self, "status_label"):
-            self.status_label.configure(
-                text_color=text_muted
-            )
+        if hasattr(self, "explorer"):
+            self.explorer.set_theme(theme)
 
         if hasattr(self, "start_btn"):
             self.start_btn.configure(
+                text_color_disabled=bg_surface,
                 fg_color=accent,
                 hover_color=hover,
                 text_color=bg_canvas
@@ -342,6 +403,7 @@ class RipitApp(ctk.CTk):
 
         if hasattr(self, "cancel_btn"):
             self.cancel_btn.configure(
+                text_color_disabled=text_muted,
                 fg_color=bg_surface,
                 hover_color=hover,
                 text_color=text_bright,
@@ -358,11 +420,17 @@ class RipitApp(ctk.CTk):
                 border_color=text_muted
             )
 
-        if hasattr(self, "log_box"):
-            self.log_box.configure(
+        if hasattr(self, "log_btn"):
+            self.log_btn.configure(
                 fg_color=bg_surface,
-                text_color=text_bright
+                hover_color=hover,
+                text_color=text_bright,
+                border_color=text_muted
             )
+
+        if self.log_window is not None and self.log_window.winfo_exists():
+            self.log_window.configure(fg_color=bg_canvas)
+            self.log_window.textbox.configure(fg_color=bg_surface, text_color=text_bright)
 
         if hasattr(self, "theme_menu"):
             self.theme_menu.configure(
@@ -399,20 +467,43 @@ class RipitApp(ctk.CTk):
         self._ui_queue.put(func)
 
     def log(self, text):
-        """Appends log text safely to the CTkTextbox on the main thread."""
+        """Records a log line, shows it inside the progress bar and in the Log window."""
         def append():
-            self.log_box.configure(state="normal")
-            self.log_box.insert("end", text + "\n")
-            self.log_box.see("end")
-            self.log_box.configure(state="disabled")
+            self._log_lines.append(text)
+            self.progress_bar.set_text(text)
+            if self.log_window is not None and self.log_window.winfo_exists():
+                box = self.log_window.textbox
+                box.configure(state="normal")
+                box.insert("end", text + "\n")
+                box.see("end")
+                box.configure(state="disabled")
         self._dispatch_to_main(append)
 
     def set_status(self, text):
-        """Thread-safe update to status label."""
-        def update():
-            if hasattr(self, "status_label"):
-                self.status_label.configure(text=text)
-        self._dispatch_to_main(update)
+        """Thread-safe update of the message shown inside the progress bar."""
+        self._dispatch_to_main(lambda: self.progress_bar.set_text(text))
+
+    def open_log_window(self):
+        """Opens (or brings forward) a window with the full log."""
+        if self.log_window is not None and self.log_window.winfo_exists():
+            self.log_window.deiconify()
+            self.log_window.lift()
+            self.log_window.focus()
+            return
+        win = ctk.CTkToplevel(self)
+        win.title("ripit - log")
+        win.after(250, lambda: self._set_window_icon(win))
+        win.geometry(f"720x420+{self.winfo_x() + 30}+{self.winfo_y() + 60}")
+        win.transient(self)
+        win.textbox = ctk.CTkTextbox(win, font=(MONO_FONT, 12), wrap="word")
+        win.textbox.pack(fill="both", expand=True, padx=12, pady=12)
+        win.textbox.insert("end", "\n".join(self._log_lines) + ("\n" if self._log_lines else ""))
+        if not self._log_lines:
+            win.textbox.insert("end", "Nothing logged yet.\n")
+        win.textbox.see("end")
+        win.textbox.configure(state="disabled")
+        self.log_window = win
+        self.apply_theme(self.theme_var.get())
 
     def set_progress_safe(self, val):
         """Thread-safe update to progress bar."""
@@ -555,6 +646,7 @@ class RipitApp(ctk.CTk):
 
         modal = ctk.CTkToplevel(self)
         modal.title("Review Duration Mismatches")
+        modal.after(250, lambda: self._set_window_icon(modal))
         modal_w = 720
         modal_h = 520
 
@@ -571,15 +663,7 @@ class RipitApp(ctk.CTk):
         modal.grab_set()
 
         # Retrieve current theme palette
-        theme_name = self.theme_var.get()
-        theme = THEMES.get(theme_name)
-        if not theme:
-            for k, v in THEMES.items():
-                if k.lower().startswith(theme_name.lower()) or theme_name.lower().startswith(k.lower()):
-                    theme = v
-                    break
-        if not theme:
-            theme = THEMES.get("Rekordbox Dark", {})
+        theme = self._resolve_theme()
 
         bg_canvas = theme.get("bg_canvas", "#121212")
         bg_surface = theme.get("bg_surface", "#1e1e1e")

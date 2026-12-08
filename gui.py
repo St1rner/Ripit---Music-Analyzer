@@ -21,6 +21,47 @@ else:
     UI_FONT, UI_FONT_HEAVY, MONO_FONT = "DejaVu Sans", "DejaVu Sans", "DejaVu Sans Mono"
 
 
+class _redraw_paused:
+    """Freezes painting of a window while it's recoloured, then shows the
+    result in one go (no half-drawn widgets or vanishing text). Windows only;
+    elsewhere it simply runs the block."""
+
+    def __init__(self, window):
+        self.window = window
+        self.hwnd = None
+
+    def __enter__(self):
+        if IS_WINDOWS:
+            try:
+                import ctypes
+                self.window.update_idletasks()
+                self.hwnd = ctypes.windll.user32.GetParent(self.window.winfo_id())
+                ctypes.windll.user32.SendMessageW(self.hwnd, 0x000B, 0, 0)  # WM_SETREDRAW off
+            except Exception:
+                self.hwnd = None
+        return self
+
+    def __exit__(self, *exc):
+        if self.hwnd:
+            try:
+                import ctypes
+                self.window.update_idletasks()   # do all the drawing while hidden
+                user32 = ctypes.windll.user32
+                user32.SendMessageW(self.hwnd, 0x000B, 1, 0)             # WM_SETREDRAW on
+                # RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW
+                user32.RedrawWindow(self.hwnd, None, None, 0x4 | 0x400 | 0x1 | 0x80 | 0x100)
+            except Exception:
+                pass
+        return False
+
+
+def _mix(a, b, t):
+    """Blend two #RRGGBB colours (t=0 -> a, t=1 -> b)."""
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb))
+
+
 def _window_icon_photo():
     """The app icon as a Tk image (Tk reads PNG natively)."""
     import base64
@@ -76,7 +117,8 @@ class RipitApp(ctk.CTk):
         self.is_downloading = False
         self.cancel_requested = False
         self._log_lines = []        # full log, shown in the Log window
-        self.log_window = None
+        self.log_visible = False
+        self._theme_key = None     # palette currently shown (skip needless redraws)
         self._ui_queue = queue.Queue()
         self._poll_ui_queue()
 
@@ -85,14 +127,14 @@ class RipitApp(ctk.CTk):
         self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.header_frame.pack(fill="x", padx=20, pady=(20, 5))
 
-        # Logo: the evil saw blade (half), drawn for both themes; CTkImage swaps them
+        # Logo: the evil saw blade (half), one image per theme, swapped by apply_theme
         try:
             light_logo, dark_logo = icon.header_images(240)
-            self.logo_label = ctk.CTkLabel(
-                self.header_frame,
-                text="",
-                image=ctk.CTkImage(light_image=light_logo, dark_image=dark_logo, size=(60, 30))
-            )
+            self._logos = {
+                "light": ctk.CTkImage(light_image=light_logo, dark_image=light_logo, size=(60, 30)),
+                "dark": ctk.CTkImage(light_image=dark_logo, dark_image=dark_logo, size=(60, 30)),
+            }
+            self.logo_label = ctk.CTkLabel(self.header_frame, text="", image=self._logos["dark"])
             self.logo_label.pack(side="left", padx=(0, 10))
         except Exception:
             pass  # the logo is decoration: never let it stop the app
@@ -124,115 +166,45 @@ class RipitApp(ctk.CTk):
         )
         self.theme_label.pack(side="right", padx=(0, 8))
 
-        # Update Engine Button
-        self.update_btn = ctk.CTkButton(
-            self.header_frame,
-            text="Update Engine",
-            command=self.update_engine,
-            width=115,
-            height=28,
-            font=(UI_FONT, 12, "bold"),
-            border_width=1
-        )
-        self.update_btn.pack(side="right", padx=(0, 16))
-
-        # URL Input
-        self.url_label = ctk.CTkLabel(
-            self, 
-            text="Paste URL (YouTube, SoundCloud, Beatport, Apple Music, or Spotify):", 
-            font=(UI_FONT, 12)
-        )
-        self.url_label.pack(padx=20, pady=(5, 2), anchor="w")
-
+        # Link box: the hint lives inside it as placeholder text
         self.url_entry = ctk.CTkEntry(
-            self, 
-            width=660, 
-            placeholder_text="https://..."
+            self,
+            height=34,
+            placeholder_text="Paste a YouTube, SoundCloud, Beatport, Apple Music or Spotify link"
         )
-        self.url_entry.pack(padx=20, pady=5)
+        self.url_entry.pack(fill="x", padx=20, pady=(10, 6))
 
-        # Checkboxes (Options Frame)
-        self.options_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.options_frame.pack(fill="x", padx=20, pady=(4, 6))
-
-        # Row 1: Extended mix prioritization and album art export
-        self.opts_row1 = ctk.CTkFrame(self.options_frame, fg_color="transparent")
-        self.opts_row1.pack(fill="x", pady=(0, 4))
-
-        self.extended_var = tk.BooleanVar(value=False)
-        self.extended_checkbox = ctk.CTkCheckBox(
-            self.opts_row1,
-            text="Prioritize Extended / Club Mixes (Searches)",
-            variable=self.extended_var,
-            font=(UI_FONT, 12)
-        )
-        self.extended_checkbox.pack(side="left", padx=(0, 20))
-
-        self.export_art_var = tk.BooleanVar(value=False)
-        self.export_art_checkbox = ctk.CTkCheckBox(
-            self.opts_row1,
-            text="Export Album Art (.jpg) alongside AIFF",
-            variable=self.export_art_var,
-            font=(UI_FONT, 12)
-        )
-        self.export_art_checkbox.pack(side="left")
-
-        # Row 2: Loudness Normalization
-        self.opts_row2 = ctk.CTkFrame(self.options_frame, fg_color="transparent")
-        self.opts_row2.pack(fill="x", pady=(2, 0))
-
-        self.normalize_var = tk.BooleanVar(value=False)
-        self.normalize_checkbox = ctk.CTkCheckBox(
-            self.opts_row2,
-            text="Normalize Loudness (True Peak -1.0 dB)",
-            variable=self.normalize_var,
-            font=(UI_FONT, 12)
-        )
-        self.normalize_checkbox.pack(side="left", padx=(0, 12))
-
-        self.normalize_hint_label = ctk.CTkLabel(
-            self.opts_row2,
-            text="Applies safe -1.0 dB true peak headroom via EBU R128 to prevent DAC clipping.",
-            font=(UI_FONT, 11),
-            wraplength=320,      # wraps instead of clipping where the system font is wider (Linux/macOS)
-            justify="left"
-        )
-        self.normalize_hint_label.pack(side="left", fill="x", expand=True)
-
-        # Destination Folder Frame
+        # Save folder
         self.dir_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.dir_frame.pack(fill="x", padx=20, pady=5)
+        self.dir_frame.pack(fill="x", padx=20, pady=(0, 6))
 
         self.dir_path = tk.StringVar(value=DEFAULT_MUSIC_DIR)
-        self.dir_entry = ctk.CTkEntry(
-            self.dir_frame, 
-            textvariable=self.dir_path, 
-            width=540
-        )
-        self.dir_entry.pack(side="left")
-
         self.browse_btn = ctk.CTkButton(
-            self.dir_frame, 
-            text="Browse", 
-            width=100, 
+            self.dir_frame,
+            text="Browse",
+            width=100,
             command=self.browse_folder,
             border_width=1
         )
-        self.browse_btn.pack(side="right")
+        self.browse_btn.pack(side="right", padx=(10, 0))
+        self.dir_entry = ctk.CTkEntry(self.dir_frame, textvariable=self.dir_path)
+        self.dir_entry.pack(side="left", fill="x", expand=True)
 
-        # Action Buttons Frame (Start & Cancel)
+        # Action row: Options drawer toggle on the left, Rip / Cancel on the right
         self.action_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.action_frame.pack(padx=20, pady=10)
+        self.action_frame.pack(fill="x", padx=20, pady=(6, 8))
 
-        self.start_btn = ctk.CTkButton(
-            self.action_frame, 
-            text="Rip Audio (AIFF)", 
-            command=self.start_pipeline, 
-            font=(UI_FONT, 14, "bold"), 
+        self.options_open = False
+        self.options_btn = ctk.CTkButton(
+            self.action_frame,
+            text="Options  ▸",
+            command=self.toggle_options,
+            width=130,
             height=35,
-            width=180
+            font=(UI_FONT, 13),
+            border_width=1
         )
-        self.start_btn.pack(side="left", padx=(0, 12))
+        self.options_btn.pack(side="left")
 
         self.cancel_btn = ctk.CTkButton(
             self.action_frame,
@@ -240,34 +212,77 @@ class RipitApp(ctk.CTk):
             command=self.cancel_pipeline,
             font=(UI_FONT, 14, "bold"),
             height=35,
-            width=120,
+            width=110,
             state="disabled"
         )
-        self.cancel_btn.pack(side="left")
+        self.cancel_btn.pack(side="right")
 
-        # Bottom bar: progress with the live log message inside it + full-log button
+        self.start_btn = ctk.CTkButton(
+            self.action_frame,
+            text="Rip Audio",
+            command=self.start_pipeline,
+            font=(UI_FONT, 14, "bold"),
+            height=35,
+            width=170
+        )
+        self.start_btn.pack(side="right", padx=(0, 10))
+
+        # Options drawer (closed by default): the extras + engine update
+        self.options_frame = ctk.CTkFrame(self, corner_radius=10)
+
+        self.extended_var = tk.BooleanVar(value=False)
+        self.export_art_var = tk.BooleanVar(value=False)
+        self.normalize_var = tk.BooleanVar(value=False)
+        for var in (self.extended_var, self.export_art_var, self.normalize_var):
+            var.trace_add("write", lambda *a: self._update_options_label())
+
+        self.extended_checkbox = ctk.CTkCheckBox(
+            self.options_frame, text="Prefer extended / club mixes",
+            variable=self.extended_var, font=(UI_FONT, 12))
+        self.export_art_checkbox = ctk.CTkCheckBox(
+            self.options_frame, text="Save album art (.jpg)",
+            variable=self.export_art_var, font=(UI_FONT, 12))
+        self.normalize_checkbox = ctk.CTkCheckBox(
+            self.options_frame, text="Normalize loudness (peak -1 dB)",
+            variable=self.normalize_var, font=(UI_FONT, 12))
+        self.update_btn = ctk.CTkButton(
+            self.options_frame, text="Update download engine",
+            command=self.update_engine, height=28, font=(UI_FONT, 12), border_width=1)
+
+        self.options_frame.grid_columnconfigure((0, 1), weight=1)
+        self.extended_checkbox.grid(row=0, column=0, sticky="w", padx=14, pady=(12, 6))
+        self.export_art_checkbox.grid(row=0, column=1, sticky="w", padx=14, pady=(12, 6))
+        self.normalize_checkbox.grid(row=1, column=0, sticky="w", padx=14, pady=(6, 12))
+        self.update_btn.grid(row=1, column=1, sticky="w", padx=14, pady=(6, 12))
+
+        # Bottom bar: progress with the live log message inside it.
+        # Clicking it flips the library area to the full log (and back).
         self.bottom_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.bottom_frame.pack(side="bottom", fill="x", padx=20, pady=(4, 16))
 
-        self.log_btn = ctk.CTkButton(
-            self.bottom_frame,
-            text="Log",
-            command=self.open_log_window,
-            width=56,
-            height=30,
-            font=(UI_FONT, 12, "bold"),
-            border_width=1
-        )
-        self.log_btn.pack(side="right", padx=(8, 0))
-
         self.progress_bar = TextProgressBar(
-            self.bottom_frame, UI_FONT, on_click=self.open_log_window
+            self.bottom_frame, UI_FONT, on_click=self.toggle_log
         )
         self.progress_bar.pack(side="left", fill="x", expand=True)
 
         # Library explorer (folder tree + tracks), fills the rest of the window
         self.explorer = LibraryExplorer(self, self.dir_path, UI_FONT, UI_FONT_HEAVY)
         self.explorer.pack(fill="both", expand=True, padx=20, pady=(2, 4))
+
+        # Full log, shown in place of the library when the progress bar is clicked
+        self.log_panel = ctk.CTkFrame(self, fg_color="transparent")
+        log_head = ctk.CTkFrame(self.log_panel, fg_color="transparent")
+        log_head.pack(fill="x", pady=(0, 6))
+        self.log_title = ctk.CTkLabel(log_head, text="Log", font=(UI_FONT_HEAVY, 13, "bold"))
+        self.log_title.pack(side="left")
+        self.log_hint = ctk.CTkLabel(log_head, text="Click the progress bar to go back to your library",
+                                     font=(UI_FONT, 12))
+        self.log_hint.pack(side="left", padx=(12, 0))
+        self.log_box = ctk.CTkTextbox(self.log_panel, font=(MONO_FONT, 12), wrap="word",
+                                      corner_radius=10)
+        self.log_box.pack(fill="both", expand=True)
+        self.log_box.insert("end", "Nothing logged yet.\n")
+        self.log_box.configure(state="disabled")
 
         # Apply initial theme, then keep following the system setting if chosen
         self.apply_theme(self.theme_var.get())
@@ -320,7 +335,16 @@ class RipitApp(ctk.CTk):
         """Applies dynamic color palette across all widgets."""
         theme = self._resolve_theme(theme_name)
         self._system_mode = theme.get("mode", "dark")
-        ctk.set_appearance_mode(self._system_mode)
+        if theme["bg_canvas"] == self._theme_key:
+            return  # already showing this palette: nothing to redraw
+        self._theme_key = theme["bg_canvas"]
+        with _redraw_paused(self):
+            self._paint_theme(theme)
+
+    def _paint_theme(self, theme):
+        """Recolours every widget (called with screen updates paused)."""
+        if hasattr(self, "logo_label") and hasattr(self, "_logos"):
+            self.logo_label.configure(image=self._logos[theme.get("mode", "dark")])
 
         bg_canvas = theme["bg_canvas"]
         bg_surface = theme["bg_surface"]
@@ -336,8 +360,6 @@ class RipitApp(ctk.CTk):
             self.header.configure(text_color=accent)
         if hasattr(self, "theme_label"):
             self.theme_label.configure(text_color=text_main)
-        if hasattr(self, "url_label"):
-            self.url_label.configure(text_color=text_main)
 
         if hasattr(self, "url_entry"):
             self.url_entry.configure(
@@ -352,6 +374,7 @@ class RipitApp(ctk.CTk):
                 text_color=text_main,
                 fg_color=accent,
                 hover_color=hover,
+                border_color=text_muted,
                 checkmark_color=bg_canvas
             )
         if hasattr(self, "export_art_checkbox"):
@@ -359,6 +382,7 @@ class RipitApp(ctk.CTk):
                 text_color=text_main,
                 fg_color=accent,
                 hover_color=hover,
+                border_color=text_muted,
                 checkmark_color=bg_canvas
             )
         if hasattr(self, "normalize_checkbox"):
@@ -366,11 +390,16 @@ class RipitApp(ctk.CTk):
                 text_color=text_main,
                 fg_color=accent,
                 hover_color=hover,
+                border_color=text_muted,
                 checkmark_color=bg_canvas
             )
-        if hasattr(self, "normalize_hint_label"):
-            self.normalize_hint_label.configure(
-                text_color=text_muted
+        if hasattr(self, "options_frame"):
+            self.options_frame.configure(fg_color=bg_surface)
+            self.options_btn.configure(
+                fg_color=bg_canvas if not self.options_open else bg_surface,
+                hover_color=_mix(bg_canvas, accent, 0.18),
+                text_color=text_bright,
+                border_color=text_muted
             )
 
         if hasattr(self, "dir_entry"):
@@ -413,24 +442,19 @@ class RipitApp(ctk.CTk):
 
         if hasattr(self, "update_btn"):
             self.update_btn.configure(
-                fg_color=bg_surface,
-                hover_color=hover,
+                fg_color=bg_canvas,        # sits inside the Options drawer (surface colour)
+                hover_color=_mix(bg_canvas, accent, 0.25),
                 text_color=text_bright,
                 border_width=1,
                 border_color=text_muted
             )
 
-        if hasattr(self, "log_btn"):
-            self.log_btn.configure(
-                fg_color=bg_surface,
-                hover_color=hover,
-                text_color=text_bright,
-                border_color=text_muted
-            )
-
-        if self.log_window is not None and self.log_window.winfo_exists():
-            self.log_window.configure(fg_color=bg_canvas)
-            self.log_window.textbox.configure(fg_color=bg_surface, text_color=text_bright)
+        if hasattr(self, "log_box"):
+            self.log_box.configure(fg_color=bg_surface, text_color=text_bright,
+                                   scrollbar_button_color=text_muted,
+                                   scrollbar_button_hover_color=accent)
+            self.log_title.configure(text_color=accent)
+            self.log_hint.configure(text_color=text_muted)
 
         if hasattr(self, "theme_menu"):
             self.theme_menu.configure(
@@ -467,43 +491,51 @@ class RipitApp(ctk.CTk):
         self._ui_queue.put(func)
 
     def log(self, text):
-        """Records a log line, shows it inside the progress bar and in the Log window."""
+        """Records a log line: shown inside the progress bar and in the full log."""
         def append():
+            box = self.log_box
+            box.configure(state="normal")
+            if not self._log_lines:
+                box.delete("1.0", "end")   # clear the "Nothing logged yet" note
             self._log_lines.append(text)
+            box.insert("end", text + "\n")
+            box.see("end")
+            box.configure(state="disabled")
             self.progress_bar.set_text(text)
-            if self.log_window is not None and self.log_window.winfo_exists():
-                box = self.log_window.textbox
-                box.configure(state="normal")
-                box.insert("end", text + "\n")
-                box.see("end")
-                box.configure(state="disabled")
         self._dispatch_to_main(append)
 
     def set_status(self, text):
         """Thread-safe update of the message shown inside the progress bar."""
         self._dispatch_to_main(lambda: self.progress_bar.set_text(text))
 
-    def open_log_window(self):
-        """Opens (or brings forward) a window with the full log."""
-        if self.log_window is not None and self.log_window.winfo_exists():
-            self.log_window.deiconify()
-            self.log_window.lift()
-            self.log_window.focus()
-            return
-        win = ctk.CTkToplevel(self)
-        win.title("ripit - log")
-        win.after(250, lambda: self._set_window_icon(win))
-        win.geometry(f"720x420+{self.winfo_x() + 30}+{self.winfo_y() + 60}")
-        win.transient(self)
-        win.textbox = ctk.CTkTextbox(win, font=(MONO_FONT, 12), wrap="word")
-        win.textbox.pack(fill="both", expand=True, padx=12, pady=12)
-        win.textbox.insert("end", "\n".join(self._log_lines) + ("\n" if self._log_lines else ""))
-        if not self._log_lines:
-            win.textbox.insert("end", "Nothing logged yet.\n")
-        win.textbox.see("end")
-        win.textbox.configure(state="disabled")
-        self.log_window = win
-        self.apply_theme(self.theme_var.get())
+    def toggle_options(self):
+        """Opens or closes the Options drawer under the action row."""
+        self.options_open = not self.options_open
+        if self.options_open:
+            self.options_frame.pack(fill="x", padx=20, pady=(0, 10), after=self.action_frame)
+        else:
+            self.options_frame.pack_forget()
+        theme = self._resolve_theme()
+        self.options_btn.configure(fg_color=theme["bg_surface"] if self.options_open else theme["bg_canvas"])
+        self._update_options_label()
+
+    def _update_options_label(self):
+        """'Options ▸', or 'Options · 2 on' so switched-on extras are never hidden."""
+        on = sum(v.get() for v in (self.extended_var, self.export_art_var, self.normalize_var))
+        arrow = "▾" if self.options_open else "▸"
+        text = f"Options · {on} on  {arrow}" if on else f"Options  {arrow}"
+        self.options_btn.configure(text=text, width=150 if on else 130)
+
+    def toggle_log(self):
+        """Swaps the library for the full log (and back) in the same spot."""
+        if self.log_visible:
+            self.log_panel.pack_forget()
+            self.explorer.pack(fill="both", expand=True, padx=20, pady=(2, 4))
+        else:
+            self.explorer.pack_forget()
+            self.log_panel.pack(fill="both", expand=True, padx=20, pady=(2, 4))
+            self.log_box.see("end")
+        self.log_visible = not self.log_visible
 
     def set_progress_safe(self, val):
         """Thread-safe update to progress bar."""

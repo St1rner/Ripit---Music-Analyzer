@@ -50,6 +50,12 @@ run `python icon.py` to refresh the app icons in `assets/` before building.
 The tools folders (`bin*/`) aren't in the repo: ffmpeg is over GitHub's 100 MB
 file limit. The build scripts and the GitHub workflow download them per OS.
 
+## Options
+
+Click **Options** (next to Rip Audio) for the extras: prefer extended / club
+mixes, save album art, normalize loudness, and update the download engine
+(yt-dlp). When any extra is on, the button says so, e.g. **Options · 2 on**.
+
 ## Using the library panel
 
 The bottom half of the window is one tree of your folders and tracks:
@@ -59,8 +65,8 @@ The bottom half of the window is one tree of your folders and tracks:
   underneath, newest first. Home, other drives and USB sticks are at the top level.
 - **New rips appear on their own** and glow until you close Ripit.
 - **Collapse all** folds everything back up.
-- **Progress bar:** shows what Ripit is doing right now. Click it (or **Log**)
-  to see the full log.
+- **Progress bar:** shows what Ripit is doing right now. Click it to swap the
+  library for the full log; click again to go back.
 
 ## Themes
 

@@ -239,6 +239,7 @@ class LibraryExplorer(ctk.CTkFrame):
         self._reveal_job = None
         self._icons = {}
         self._roots = set()
+        self._icon_cache = {}
 
         s = self._scale
         self._font = (ui_font, -round(13 * s))
@@ -309,8 +310,11 @@ class LibraryExplorer(ctk.CTkFrame):
         self.tree.tag_configure("new", foreground=accent, background=glow, font=self._bold)
         self.tree.tag_configure("muted", foreground=muted)
 
-        self._icons = _make_icons(round(16 * self._scale),
-                                  {"muted": muted, "accent": accent})
+        key = (muted, accent)
+        if key not in self._icon_cache:   # drawn once per theme, then reused
+            self._icon_cache[key] = _make_icons(round(16 * self._scale),
+                                                {"muted": muted, "accent": accent})
+        self._icons = self._icon_cache[key]
         self._repaint_icons()
 
     def _icon(self, name):

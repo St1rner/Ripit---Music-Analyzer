@@ -1,7 +1,11 @@
 # Builds Ripit for Windows, Mac and Linux every time you publish changes to the
-# main branch, tests each app, then puts all three on the repo's Releases page
+# main branch, tests each app, then puts them on the repo's Releases page
 # under "Latest build". ffmpeg, ffprobe and yt-dlp are downloaded fresh for each
 # OS here, so they never need to live in the repo.
+#
+# If one platform's build fails or gets stuck (Mac runners sometimes queue for a
+# long time), the others are still published. The release notes say which one
+# is missing.
 
 name: Build Ripit app
 
@@ -22,11 +26,12 @@ jobs:
         include:
           - os: windows-latest
             label: Windows
-          - os: macos-latest
+          - os: macos-15        # pinned instead of macos-latest (Apple chip)
             label: Mac
           - os: ubuntu-22.04    # older base = runs on more Linux versions
             label: Linux
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30       # a stuck build stops after 30 min instead of 6 hours
     steps:
       - uses: actions/checkout@v4
 
@@ -121,6 +126,7 @@ jobs:
   release:
     name: Publish "Latest build"
     needs: build
+    if: always()              # run even if one platform failed or was cancelled
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,14 +135,44 @@ jobs:
         with:
           path: out
           merge-multiple: true
+
       - name: Replace the Latest build release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/* --target "${{ github.sha }}" --title "Latest build" \
-            --notes "Built from the newest version on $(date -u '+%Y-%m-%d %H:%M UTC').
-          - Windows: download Ripit-Windows.zip, unzip, run Ripit\\Ripit.exe
-          - Mac (Apple chip): download Ripit-Mac.zip, double-click to unzip, right-click Ripit > Open the first time
+          mkdir -p out
+          # Safety check: if nothing built, keep the old release instead of deleting it.
+          if [ -z "$(ls -A out)" ]; then
+            echo "No builds succeeded - leaving the existing release alone."
+            exit 1
+          fi
+
+          notes="Built from the newest version on $(date -u '+%Y-%m-%d %H:%M UTC')."
+          missing=""
+          if [ -f out/Ripit-Windows.zip ]; then
+            notes="$notes
+          - Windows: download Ripit-Windows.zip, unzip, run Ripit\\Ripit.exe"
+          else
+            missing="$missing Windows"
+          fi
+          if [ -f out/Ripit-Mac.zip ]; then
+            notes="$notes
+          - Mac (Apple chip): download Ripit-Mac.zip, double-click to unzip, right-click Ripit > Open the first time"
+          else
+            missing="$missing Mac"
+          fi
+          if [ -f out/Ripit-Linux.tar.gz ]; then
+            notes="$notes
           - Linux (x86_64): download Ripit-Linux.tar.gz, then: tar -xzf Ripit-Linux.tar.gz && ./Ripit/Ripit"
+          else
+            missing="$missing Linux"
+          fi
+          if [ -n "$missing" ]; then
+            notes="$notes
+
+          Not in this build (it didn't finish):$missing"
+          fi
+
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest out/* --target "${{ github.sha }}" --title "Latest build" --notes "$notes"

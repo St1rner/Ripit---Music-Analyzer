@@ -13,9 +13,9 @@ import os
 
 from PIL import Image, ImageDraw
 
-DARK_BLADE = "#E8E8EA"    # near-white, for Dark Mode
-LIGHT_BLADE = "#1F1F23"   # near-black, for Light Mode
-TILE = "#1C1C1E"          # dark tile behind the app icon
+DARK_BLADE = "#FAFAFA"    # Sun Valley dark-mode text colour
+LIGHT_BLADE = "#1C1C1C"   # Sun Valley light-mode text colour
+TILE = "#1C1C1C"          # dark tile behind the app icon
 PUPIL = "#E2553A"
 
 _SUPERSAMPLE = 4          # draw big, shrink down = smooth edges
@@ -108,7 +108,7 @@ def half_blade(width, color):
 
 
 def header_images(width=120):
-    """(light, dark) header logos, ready for customtkinter.CTkImage."""
+    """(light, dark) header logos as Pillow images."""
     return half_blade(width, LIGHT_BLADE), half_blade(width, DARK_BLADE)
 
 

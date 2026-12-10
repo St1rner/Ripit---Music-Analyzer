@@ -1,7 +1,9 @@
 # Builds Ripit for Windows, Mac and Linux every time you publish changes to the
-# main branch, tests each app, then puts them on the repo's Releases page
-# under "Latest build". ffmpeg, ffprobe and yt-dlp are downloaded fresh for each
-# OS here, so they never need to live in the repo.
+# main branch, tests each app, then puts them on the repo's Releases page as
+# "Ripit <version>" (the number in app/version.py). Pushing again without
+# changing the version replaces that release with fresh builds.
+# ffmpeg, ffprobe and yt-dlp are downloaded fresh for each OS here, so they
+# never need to live in the repo. Code is in app/, build files in packaging/.
 #
 # If one platform's build fails or gets stuck (Mac runners sometimes queue for a
 # long time), the others are still published. The release notes say which one
@@ -46,14 +48,14 @@ jobs:
         if: matrix.label == 'Windows'
         shell: bash
         run: |
-          mkdir -p bin tmp
+          mkdir -p app/bin tmp
           curl -fL "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -o tmp/ffmpeg.zip
           unzip -q tmp/ffmpeg.zip -d tmp
-          cp tmp/ffmpeg-*/bin/ffmpeg.exe tmp/ffmpeg-*/bin/ffprobe.exe bin/
-          curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -o bin/yt-dlp.exe
+          cp tmp/ffmpeg-*/bin/ffmpeg.exe tmp/ffmpeg-*/bin/ffprobe.exe app/bin/
+          curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -o app/bin/yt-dlp.exe
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          pyinstaller --noconfirm --clean Ripit.spec
+          pyinstaller --noconfirm --clean packaging/Ripit.spec
 
       - name: Self-test (Windows)
         if: matrix.label == 'Windows'
@@ -80,13 +82,13 @@ jobs:
       - name: Build (Mac)
         if: matrix.label == 'Mac'
         run: |
-          chmod +x build_mac.sh
-          ./build_mac.sh
+          chmod +x packaging/build_mac.sh
+          packaging/build_mac.sh
 
       - name: Self-test (Mac)
         if: matrix.label == 'Mac'
         run: |
-          RIPIT_SELFTEST="$PWD/selftest.txt" dist_mac/Ripit.app/Contents/MacOS/Ripit || status=$?
+          RIPIT_SELFTEST="$PWD/selftest.txt" packaging/dist_mac/Ripit.app/Contents/MacOS/Ripit || status=$?
           cat selftest.txt
           exit ${status:-0}
 
@@ -94,7 +96,7 @@ jobs:
         if: matrix.label == 'Mac'
         run: |
           mkdir out
-          ditto -c -k --keepParent dist_mac/Ripit.app out/Ripit-Mac.zip   # keeps the app intact
+          ditto -c -k --keepParent packaging/dist_mac/Ripit.app out/Ripit-Mac.zip   # keeps the app intact
 
       # ---------- Linux ----------
       - name: Build (Linux)
@@ -102,13 +104,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-venv python3-tk xz-utils
-          chmod +x build_linux.sh
-          ./build_linux.sh
+          chmod +x packaging/build_linux.sh
+          packaging/build_linux.sh
 
       - name: Self-test (Linux)
         if: matrix.label == 'Linux'
         run: |
-          RIPIT_SELFTEST="$PWD/selftest.txt" dist_linux/Ripit/Ripit || status=$?
+          RIPIT_SELFTEST="$PWD/selftest.txt" packaging/dist_linux/Ripit/Ripit || status=$?
           cat selftest.txt
           exit ${status:-0}
 
@@ -116,7 +118,7 @@ jobs:
         if: matrix.label == 'Linux'
         run: |
           mkdir out
-          tar -czf out/Ripit-Linux.tar.gz -C dist_linux Ripit   # keeps file permissions
+          tar -czf out/Ripit-Linux.tar.gz -C packaging/dist_linux Ripit   # keeps file permissions
 
       - uses: actions/upload-artifact@v4
         with:
@@ -124,19 +126,25 @@ jobs:
           path: out/*
 
   release:
-    name: Publish "Latest build"
+    name: Publish release
     needs: build
     if: always()              # run even if one platform failed or was cancelled
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(python3 -c 'import sys; sys.path.insert(0, "app"); import version; print(version.__version__)')" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
 
-      - name: Replace the Latest build release
+      - name: Publish Ripit ${{ steps.ver.outputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -148,23 +156,27 @@ jobs:
             exit 1
           fi
 
-          notes="Built from the newest version on $(date -u '+%Y-%m-%d %H:%M UTC')."
+          v="${{ steps.ver.outputs.version }}"
+          notes="Ripit $v, built $(date -u '+%Y-%m-%d %H:%M UTC')."
           missing=""
           if [ -f out/Ripit-Windows.zip ]; then
+            mv out/Ripit-Windows.zip "out/Ripit-$v-Windows.zip"
             notes="$notes
-          - Windows: download Ripit-Windows.zip, unzip, run Ripit\\Ripit.exe"
+          - Windows: download Ripit-$v-Windows.zip, unzip, run Ripit\\Ripit.exe"
           else
             missing="$missing Windows"
           fi
           if [ -f out/Ripit-Mac.zip ]; then
+            mv out/Ripit-Mac.zip "out/Ripit-$v-Mac.zip"
             notes="$notes
-          - Mac (Apple chip): download Ripit-Mac.zip, double-click to unzip, right-click Ripit > Open the first time"
+          - Mac (Apple chip): download Ripit-$v-Mac.zip, double-click to unzip, right-click Ripit > Open the first time"
           else
             missing="$missing Mac"
           fi
           if [ -f out/Ripit-Linux.tar.gz ]; then
+            mv out/Ripit-Linux.tar.gz "out/Ripit-$v-Linux.tar.gz"
             notes="$notes
-          - Linux (x86_64): download Ripit-Linux.tar.gz, then: tar -xzf Ripit-Linux.tar.gz && ./Ripit/Ripit"
+          - Linux (x86_64): download Ripit-$v-Linux.tar.gz, then: tar -xzf Ripit-$v-Linux.tar.gz && ./Ripit/Ripit"
           else
             missing="$missing Linux"
           fi
@@ -174,5 +186,6 @@ jobs:
           Not in this build (it didn't finish):$missing"
           fi
 
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/* --target "${{ github.sha }}" --title "Latest build" --notes "$notes"
+          gh release delete latest --yes --cleanup-tag || true      # old unnumbered release
+          gh release delete "v$v" --yes --cleanup-tag || true       # same version rebuilt
+          gh release create "v$v" out/* --target "${{ github.sha }}" --title "Ripit $v" --latest --notes "$notes"

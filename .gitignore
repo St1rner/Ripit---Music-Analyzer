@@ -5,24 +5,19 @@ __pycache__/
 .venv-*/
 venv/
 
-# Build output (the apps are built on GitHub, or by the build scripts)
+# Build output (apps are built on GitHub, or by the scripts in packaging/)
 build/
-build_mac/
-build_linux/
 dist/
-dist_mac/
-dist_linux/
-dist.zip
+packaging/build*/
+packaging/dist*/
+packaging/.venv-*/
 *.zip
 
 # Helper tools (ffmpeg, ffprobe, yt-dlp) - too big for GitHub; the build
 # scripts and GitHub workflow download them fresh for each OS
-bin/
-bin_mac/
-bin_linux/
-
-# Leftover empty repo folder from the first upload attempt
-Ripit - Music Analyzer/
+app/bin/
+app/bin_mac/
+app/bin_linux/
 
 # Test files and ripped audio
 selftest.txt

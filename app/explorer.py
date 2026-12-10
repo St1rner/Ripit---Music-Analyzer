@@ -17,7 +17,6 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-import customtkinter as ctk
 
 AUDIO_EXTS = {".aiff", ".aif", ".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus"}
 _IS_WINDOWS = os.name == "nt"
@@ -39,8 +38,9 @@ def _blend(hex_a, hex_b, amount):
 
 
 def _scaling(widget):
+    """Screen scale factor (1.0 at 96 DPI, 1.5 at 144 DPI, ...)."""
     try:
-        return ctk.ScalingTracker.get_widget_scaling(widget)
+        return max(1.0, round(widget.winfo_fpixels("1i") / 96.0 * 4) / 4)
     except Exception:
         return 1.0
 
@@ -225,11 +225,11 @@ def _make_icons(size, colors):
         return {}   # icons are decoration: never let them stop the app
 
 
-class LibraryExplorer(ctk.CTkFrame):
+class LibraryExplorer(ttk.Frame):
     """One tree of folders and tracks, bound to a StringVar holding the save folder."""
 
     def __init__(self, master, path_var, ui_font, heavy_font):
-        super().__init__(master, fg_color="transparent")
+        super().__init__(master)
         self.path_var = path_var
         self._scale = _scaling(master)
         self._loaded = set()        # folders whose contents have been listed
@@ -238,45 +238,37 @@ class LibraryExplorer(ctk.CTkFrame):
         self._save_node = None      # the folder marked "Saving here"
         self._reveal_job = None
         self._icons = {}
-        self._roots = set()
         self._icon_cache = {}
+        self._roots = set()
 
         s = self._scale
-        self._font = (ui_font, -round(13 * s))
-        self._bold = (ui_font, -round(13 * s), "bold")
+        self._bold = "SunValleyBodyStrongFont"
         self._style = ttk.Style(self)
-        try:
-            self._style.theme_use("clam")
-        except tk.TclError:
-            pass
-        self._style.layout("Ripit.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        self._style.configure("Ripit.Treeview", rowheight=round(28 * s), font=self._font,
-                              borderwidth=0, relief="flat", indent=round(20 * s))
+        # Sun Valley's Treeview, with taller rows to fit the icons
+        self._style.configure("Ripit.Treeview", rowheight=round(28 * s), indent=round(20 * s))
 
         # --- Header ---
-        head = ctk.CTkFrame(self, fg_color="transparent")
+        head = ttk.Frame(self)
         head.pack(fill="x", pady=(0, 6))
-        self.title_label = ctk.CTkLabel(head, text="Library", font=(heavy_font, 13, "bold"))
+        self.title_label = ttk.Label(head, text="Library", font="SunValleyBodyStrongFont")
         self.title_label.pack(side="left")
-        self.hint_label = ctk.CTkLabel(head, text="Click a folder to save there  ·  double-click to open",
-                                       font=(ui_font, 12))
+        self.hint_label = ttk.Label(head, text="Click a folder to save there  ·  double-click to open",
+                                    style="Muted.TLabel")
         self.hint_label.pack(side="left", padx=(12, 0))
-        self.collapse_btn = ctk.CTkButton(head, text="Collapse all", width=96, height=26,
-                                          font=(ui_font, 12), border_width=1,
-                                          command=self.collapse_all)
+        self.collapse_btn = ttk.Button(head, text="Collapse all", command=self.collapse_all)
         self.collapse_btn.pack(side="right")
 
         # --- Tree ---
-        self.box = ctk.CTkFrame(self, corner_radius=10)
+        self.box = ttk.Frame(self)
         self.box.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(self.box, style="Ripit.Treeview", columns=("info",),
                                  show="tree", selectmode="browse")
         self.tree.column("#0", stretch=True, width=round(380 * s))
         self.tree.column("info", stretch=False, width=round(110 * s), anchor="e")
-        self.scroll = ctk.CTkScrollbar(self.box, command=self.tree.yview)
+        self.scroll = ttk.Scrollbar(self.box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=self.scroll.set)
-        self.scroll.pack(side="right", fill="y", padx=(0, 3), pady=6)
-        self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        self.scroll.pack(side="right", fill="y", padx=(4, 0))
+        self.tree.pack(side="left", fill="both", expand=True)
 
         for label, path in _root_folders():
             self._add_folder("", path, label, is_root=True)
@@ -289,23 +281,11 @@ class LibraryExplorer(ctk.CTkFrame):
 
     # ---------- theming ----------
     def set_theme(self, theme):
-        surface, accent, text, muted = (theme["bg_surface"], theme["accent"],
-                                        theme["text_main"], theme["text_muted"])
-        sel = _blend(surface, accent, 0.16)
-        glow = _blend(surface, accent, 0.10)
-        self.box.configure(fg_color=surface)
-        self.scroll.configure(fg_color=surface, button_color=_blend(surface, muted, 0.6),
-                              button_hover_color=accent)
-        self.title_label.configure(text_color=accent)
-        self.hint_label.configure(text_color=muted)
-        self.collapse_btn.configure(fg_color=theme["bg_canvas"], hover_color=sel,
-                                    text_color=theme["text_bright"], border_color=muted)
-
-        st = self._style
-        st.configure("Ripit.Treeview", background=surface, fieldbackground=surface,
-                     foreground=text)
-        st.map("Ripit.Treeview", background=[("selected", sel)],
-               foreground=[("selected", accent)])
+        """Colours that Sun Valley doesn't handle: tags (save folder, new rips) and icons."""
+        bg, accent, muted = theme["bg_canvas"], theme["accent"], theme["text_muted"]
+        glow = _blend(bg, accent, 0.12)
+        # Selected rows (normally the save folder) use the accent colour too
+        self._style.map("Ripit.Treeview", foreground=[("selected", accent)])
         self.tree.tag_configure("saving", foreground=accent, font=self._bold)
         self.tree.tag_configure("new", foreground=accent, background=glow, font=self._bold)
         self.tree.tag_configure("muted", foreground=muted)

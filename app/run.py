@@ -21,8 +21,11 @@ def _selftest(report_path):
     import explorer  # noqa: F401
     import icon
     icon.app_icon(64), icon.header_images(60)   # logo drawing works
-    from PIL import Image, ImageDraw, ImageTk  # noqa: F401  (icons + header logo)
-    import PIL._tkinter_finder  # noqa: F401  (Pillow's Tk bridge must be bundled)
+    from PIL import Image, ImageDraw  # noqa: F401  (icons + header logo)
+    import sv_ttk
+    theme_dir = os.path.join(os.path.dirname(sv_ttk.__file__), "theme")
+    if not os.path.isfile(os.path.join(theme_dir, "dark.tcl")):
+        raise FileNotFoundError("Sun Valley theme files are missing from the build")
 
     from version import __version__
     lines = [f"Ripit {__version__} self-test on {platform.system()} {platform.machine()}",

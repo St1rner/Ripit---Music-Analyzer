@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds dist_mac/Ripit.app on macOS (Apple Silicon or Intel).
-# Usage:  cd "Music Analysis" && chmod +x build_mac.sh && ./build_mac.sh
+# Usage:  cd "Music Analysis" && chmod +x packaging/build_mac.sh && packaging/build_mac.sh
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")"          # runs inside packaging/
+APP="../app"                   # the code and its helper tools
 
 if [[ "$(uname)" != "Darwin" ]]; then
   echo "This script must be run on a Mac." >&2; exit 1
@@ -28,31 +29,31 @@ if [[ ! -d .venv-mac ]]; then
 fi
 source .venv-mac/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r ../requirements.txt
 
-# --- 3. macOS helper binaries (ffmpeg, ffprobe, yt-dlp) into bin_mac/ ---
-mkdir -p bin_mac
+# --- 3. macOS helper binaries (ffmpeg, ffprobe, yt-dlp) into app/bin_mac/ ---
+mkdir -p $APP/bin_mac
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-if [[ ! -x bin_mac/ffmpeg || ! -x bin_mac/ffprobe ]]; then
+if [[ ! -x $APP/bin_mac/ffmpeg || ! -x $APP/bin_mac/ffprobe ]]; then
   echo "Downloading static ffmpeg/ffprobe for macOS $FF_ARCH..."
   for tool in ffmpeg ffprobe; do
     curl -fL "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${FF_ARCH}/release/${tool}.zip" -o "$TMP/${tool}.zip"
     unzip -o -q "$TMP/${tool}.zip" -d "$TMP/${tool}"
-    find "$TMP/${tool}" -type f -name "$tool" -exec cp {} "bin_mac/$tool" \;
+    find "$TMP/${tool}" -type f -name "$tool" -exec cp {} "$APP/bin_mac/$tool" \;
   done
 fi
 
-if [[ ! -x bin_mac/yt-dlp ]]; then
+if [[ ! -x $APP/bin_mac/yt-dlp ]]; then
   echo "Downloading yt-dlp for macOS..."
-  curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o bin_mac/yt-dlp
+  curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o $APP/bin_mac/yt-dlp
 fi
 
-chmod +x bin_mac/ffmpeg bin_mac/ffprobe bin_mac/yt-dlp
-xattr -dr com.apple.quarantine bin_mac 2>/dev/null || true
-bin_mac/ffmpeg -hide_banner -version | sed -n 1p
-bin_mac/yt-dlp --version
+chmod +x $APP/bin_mac/ffmpeg $APP/bin_mac/ffprobe $APP/bin_mac/yt-dlp
+xattr -dr com.apple.quarantine $APP/bin_mac 2>/dev/null || true
+$APP/bin_mac/ffmpeg -hide_banner -version | sed -n 1p
+$APP/bin_mac/yt-dlp --version
 
 # --- 4. Build the .app ---
 # Separate output folders so the Windows build in dist/ is never touched

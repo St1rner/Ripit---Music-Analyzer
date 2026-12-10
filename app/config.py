@@ -30,29 +30,30 @@ EXCLUDE_KEYWORDS = {
 }
 
 # --- Theme Palettes ---
-# Two neutral themes. On first launch Ripit picks the one matching the
-# computer's own dark/light setting; the Theme menu switches between them.
+# Ripit uses the Sun Valley (sv_ttk) theme - the Windows 11 look - in its dark
+# and light flavours. These colours match it, for the parts Ripit draws itself
+# (logo, progress bar, log, highlights). "mode" picks the sv_ttk flavour.
 THEMES = {
     "Dark Mode": {
         "display_name": "Dark Mode",
-        "bg_canvas": "#1C1C1E",
-        "bg_surface": "#2A2A2D",
-        "accent": "#E8E8EA",
-        "hover": "#FFFFFF",
-        "text_main": "#D4D4D8",
-        "text_bright": "#F4F4F5",
-        "text_muted": "#9E9EA6",
+        "bg_canvas": "#1C1C1C",
+        "bg_surface": "#2B2B2B",
+        "accent": "#57C8FF",
+        "hover": "#7FD4FF",
+        "text_main": "#D6D6D6",
+        "text_bright": "#FAFAFA",
+        "text_muted": "#A0A0A0",
         "mode": "dark",
     },
     "Light Mode": {
         "display_name": "Light Mode",
         "bg_canvas": "#FAFAFA",
-        "bg_surface": "#EDEDEF",
-        "accent": "#1F1F23",
-        "hover": "#3A3A40",
-        "text_main": "#3F3F46",
-        "text_bright": "#18181B",
-        "text_muted": "#64646C",
+        "bg_surface": "#EDEDED",
+        "accent": "#005FB8",
+        "hover": "#1A73C8",
+        "text_main": "#333333",
+        "text_bright": "#1C1C1C",
+        "text_muted": "#5F5F5F",
         "mode": "light",
     },
 }

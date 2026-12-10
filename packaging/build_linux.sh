@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Builds dist_linux/Ripit/Ripit on Linux (x86_64 or arm64).
-# Usage:  cd "Music Analysis" && chmod +x build_linux.sh && ./build_linux.sh
+# Usage:  cd "Music Analysis" && chmod +x packaging/build_linux.sh && packaging/build_linux.sh
 #         ./build_linux.sh install   # also adds Ripit to your app menu
 #
 # Before the first build (Ubuntu / Pop!_OS / Debian):
 #   sudo apt install python3-venv python3-tk curl xz-utils
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")"          # runs inside packaging/
+APP="../app"                   # the code and its helper tools
 
 if [[ "$(uname)" != "Linux" ]]; then
   echo "This script must be run on Linux." >&2; exit 1
@@ -32,28 +33,28 @@ if [[ ! -d .venv-linux ]]; then
 fi
 source .venv-linux/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r ../requirements.txt
 
-# --- 3. Linux helper binaries (ffmpeg, ffprobe, yt-dlp) into bin_linux/ ---
-mkdir -p bin_linux
+# --- 3. Linux helper binaries (ffmpeg, ffprobe, yt-dlp) into app/bin_linux/ ---
+mkdir -p $APP/bin_linux
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-if [[ ! -x bin_linux/ffmpeg || ! -x bin_linux/ffprobe ]]; then
+if [[ ! -x $APP/bin_linux/ffmpeg || ! -x $APP/bin_linux/ffprobe ]]; then
   echo "Downloading static ffmpeg/ffprobe for Linux ($FF_ARCH)..."
   curl -fL "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-${FF_ARCH}-gpl.tar.xz" -o "$TMP/ffmpeg.tar.xz"
   tar -xJf "$TMP/ffmpeg.tar.xz" -C "$TMP"
-  cp "$TMP"/ffmpeg-*/bin/ffmpeg "$TMP"/ffmpeg-*/bin/ffprobe bin_linux/
+  cp "$TMP"/ffmpeg-*/bin/ffmpeg "$TMP"/ffmpeg-*/bin/ffprobe $APP/bin_linux/
 fi
 
-if [[ ! -x bin_linux/yt-dlp ]]; then
+if [[ ! -x $APP/bin_linux/yt-dlp ]]; then
   echo "Downloading yt-dlp for Linux..."
-  curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YT_NAME}" -o bin_linux/yt-dlp
+  curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YT_NAME}" -o $APP/bin_linux/yt-dlp
 fi
 
-chmod +x bin_linux/ffmpeg bin_linux/ffprobe bin_linux/yt-dlp
-bin_linux/ffmpeg -hide_banner -version | sed -n 1p
-bin_linux/yt-dlp --version
+chmod +x $APP/bin_linux/ffmpeg $APP/bin_linux/ffprobe $APP/bin_linux/yt-dlp
+$APP/bin_linux/ffmpeg -hide_banner -version | sed -n 1p
+$APP/bin_linux/yt-dlp --version
 
 # --- 4. Build the app ---
 # Separate output folders so the Windows (dist/) and Mac (dist_mac/) builds are never touched
@@ -74,7 +75,7 @@ if [[ "${1:-}" == "install" ]]; then
   cp -r dist_linux/Ripit "$DEST"
   ln -sf "$DEST/Ripit" "$HOME/.local/bin/ripit"
   mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"
-  cp assets/ripit.png "$HOME/.local/share/icons/hicolor/512x512/apps/ripit.png"
+  cp "$APP/assets/ripit.png" "$HOME/.local/share/icons/hicolor/512x512/apps/ripit.png"
   cat > "$HOME/.local/share/applications/ripit.desktop" <<EOF
 [Desktop Entry]
 Type=Application

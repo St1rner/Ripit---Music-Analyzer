@@ -163,7 +163,7 @@ class TextProgressBar(tk.Canvas):
         pct_w = self._font.measure(pct) + pad if pct else 0
         if pct:
             self.create_text(w - pad, h / 2 - 1, text=pct, anchor="e",
-                             fill=c["muted"], font=self._font)
+                             fill=c["text"], font=self._font)
         # Shorten the message with "..." so it always fits inside the bar
         room = w - 2 * pad - pct_w
         text = self._text

@@ -6,11 +6,15 @@ import threading
 import tkinter as tk
 from tkinter import filedialog
 import customtkinter as ctk
-from config import THEMES, THEME_CHOICES, DEFAULT_THEME_CHOICE, DEFAULT_MUSIC_DIR
+from config import THEMES, THEME_CHOICES, DEFAULT_MUSIC_DIR
 from core.audio import get_ytdlp_path, no_window_kwargs, IS_MAC, IS_WINDOWS, IS_LINUX
 from core.pipeline import process_pipeline, rip_single_track
 from explorer import LibraryExplorer, TextProgressBar
 import icon
+from version import __version__
+
+RIP_GREEN = "#15803D"        # Rip Audio button
+RIP_GREEN_HOVER = "#166534"
 
 # Platform fonts: Segoe UI / Consolas exist only on Windows; macOS uses its system fonts.
 if IS_WINDOWS:
@@ -147,7 +151,9 @@ class RipitApp(ctk.CTk):
         self.header.pack(side="left")
 
         # Theme Dropdown Menu
-        self.theme_var = tk.StringVar(value=DEFAULT_THEME_CHOICE)
+        # Start in whichever mode the computer itself uses
+        self.theme_var = tk.StringVar(
+            value="Light Mode" if self._system_prefers_light() else "Dark Mode")
         self._system_mode = None
         self.theme_menu = ctk.CTkOptionMenu(
             self.header_frame,
@@ -254,6 +260,9 @@ class RipitApp(ctk.CTk):
         self.export_art_checkbox.grid(row=0, column=1, sticky="w", padx=14, pady=(12, 6))
         self.normalize_checkbox.grid(row=1, column=0, sticky="w", padx=14, pady=(6, 12))
         self.update_btn.grid(row=1, column=1, sticky="w", padx=14, pady=(6, 12))
+        self.version_label = ctk.CTkLabel(self.options_frame, text=f"Ripit {__version__}",
+                                          font=(UI_FONT, 11))
+        self.version_label.grid(row=1, column=1, sticky="e", padx=14, pady=(6, 12))
 
         # Bottom bar: progress with the live log message inside it.
         # Clicking it flips the library area to the full log (and back).
@@ -286,7 +295,6 @@ class RipitApp(ctk.CTk):
 
         # Apply initial theme, then keep following the system setting if chosen
         self.apply_theme(self.theme_var.get())
-        self.after(3000, self._watch_system_theme)
 
     def _set_window_icon(self, window):
         """Ripit's saw icon on a window's title bar and taskbar entry."""
@@ -317,19 +325,8 @@ class RipitApp(ctk.CTk):
         """Turns the menu choice (System / Dark / Light) into a colour palette."""
         choice = choice or self.theme_var.get()
         if choice == "System":
-            choice = "Light" if self._system_prefers_light() else "Dark"
-        return THEMES.get(choice) or THEMES["Dark"]
-
-    def _watch_system_theme(self):
-        """While 'System' is chosen, follow the computer switching dark/light."""
-        try:
-            if self.theme_var.get() == "System":
-                mode = "light" if self._system_prefers_light() else "dark"
-                if mode != self._system_mode:
-                    self.apply_theme("System")
-            self.after(3000, self._watch_system_theme)
-        except Exception:
-            pass
+            choice = "Light Mode" if self._system_prefers_light() else "Dark Mode"
+        return THEMES.get(choice) or THEMES["Dark Mode"]
 
     def apply_theme(self, theme_name):
         """Applies dynamic color palette across all widgets."""
@@ -395,6 +392,7 @@ class RipitApp(ctk.CTk):
             )
         if hasattr(self, "options_frame"):
             self.options_frame.configure(fg_color=bg_surface)
+            self.version_label.configure(text_color=text_muted)
             self.options_btn.configure(
                 fg_color=bg_canvas if not self.options_open else bg_surface,
                 hover_color=_mix(bg_canvas, accent, 0.18),
@@ -423,11 +421,12 @@ class RipitApp(ctk.CTk):
             self.explorer.set_theme(theme)
 
         if hasattr(self, "start_btn"):
+            # Green in both modes; dark enough that white text stays readable
             self.start_btn.configure(
-                text_color_disabled=bg_surface,
-                fg_color=accent,
-                hover_color=hover,
-                text_color=bg_canvas
+                fg_color=RIP_GREEN,
+                hover_color=RIP_GREEN_HOVER,
+                text_color="#FFFFFF",
+                text_color_disabled="#A7D8B8"
             )
 
         if hasattr(self, "cancel_btn"):

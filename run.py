@@ -24,7 +24,8 @@ def _selftest(report_path):
     from PIL import Image, ImageDraw, ImageTk  # noqa: F401  (icons + header logo)
     import PIL._tkinter_finder  # noqa: F401  (Pillow's Tk bridge must be bundled)
 
-    lines = [f"Ripit self-test on {platform.system()} {platform.machine()}",
+    from version import __version__
+    lines = [f"Ripit {__version__} self-test on {platform.system()} {platform.machine()}",
              f"Bundled tools folder: {BIN_DIR}"]
     ok = True
     for name, path, flag in (

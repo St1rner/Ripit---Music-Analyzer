@@ -9,6 +9,12 @@ import os
 import sys
 from PyInstaller.utils.hooks import collect_all
 
+# The one version number, from version.py
+_v = {}
+exec(open(os.path.join(SPECPATH, 'version.py'), encoding='utf-8').read(), _v)
+APP_VERSION = _v['__version__']
+print(f"Building Ripit {APP_VERSION}")
+
 IS_MAC = sys.platform == 'darwin'
 IS_WINDOWS = os.name == 'nt'
 BIN_DIR = 'bin' if IS_WINDOWS else ('bin_mac' if IS_MAC else 'bin_linux')
@@ -40,6 +46,23 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# Windows: version shown in the .exe's Properties > Details
+WIN_VERSION_INFO = None
+if IS_WINDOWS:
+    from PyInstaller.utils.win32.versioninfo import (
+        VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
+        VarFileInfo, VarStruct)
+    _nums = tuple(int(x) for x in (APP_VERSION.split('.') + ['0'] * 4)[:4])
+    WIN_VERSION_INFO = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=_nums, prodvers=_nums),
+        kids=[StringFileInfo([StringTable('040904B0', [
+                  StringStruct('ProductName', 'Ripit'),
+                  StringStruct('FileDescription', 'Ripit - AIFF ripper and tagger'),
+                  StringStruct('FileVersion', APP_VERSION),
+                  StringStruct('ProductVersion', APP_VERSION),
+                  StringStruct('OriginalFilename', 'Ripit.exe')])]),
+              VarFileInfo([VarStruct('Translation', [1033, 1200])])])
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -52,6 +75,7 @@ exe = EXE(
     upx=not IS_MAC,          # UPX breaks macOS code signatures
     console=False,
     icon='assets/ripit.ico' if IS_WINDOWS else None,
+    version=WIN_VERSION_INFO,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,        # native arch of the Mac you build on (arm64 or x86_64)
@@ -77,7 +101,8 @@ if IS_MAC:
         info_plist={
             'CFBundleName': 'Ripit',
             'CFBundleDisplayName': 'Ripit',
-            'CFBundleShortVersionString': '1.0.0',
+            'CFBundleShortVersionString': APP_VERSION,
+            'CFBundleVersion': APP_VERSION,
             'NSHighResolutionCapable': True,
             'NSRequiresAquaSystemAppearance': False,
         },

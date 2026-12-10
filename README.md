@@ -1,5 +1,7 @@
 # Ripit
 
+**Version 2.0.0**
+
 Rips audio from YouTube, SoundCloud, Beatport, Apple Music and Spotify links to
 AIFF, with full Rekordbox-ready tags and artwork. Runs on **Windows, macOS and Linux**.
 
@@ -70,8 +72,8 @@ The bottom half of the window is one tree of your folders and tracks:
 
 ## Themes
 
-**System** (default) follows your computer's dark/light setting. **Dark** is
-Mocha (dark roast and latte cream); **Light** is Latte.
+**Dark Mode** and **Light Mode**, from the Theme menu. Ripit starts in whichever
+one your computer uses.
 
 ## Tips
 
@@ -80,3 +82,13 @@ Mocha (dark roast and latte cream); **Light** is Latte.
 - **Health check:** `RIPIT_SELFTEST=check.txt ./Ripit/Ripit` writes a report
   confirming ffmpeg, ffprobe and yt-dlp are found and working.
 - Default save folder is `~/Music/Bootlegs` on every system (change it with **Browse**).
+
+## Versions
+
+The version lives in one place, `version.py`. Change it there before pushing a
+release: `2.0.1` for a small fix, `2.1.0` for a new feature, `3.0.0` for a big
+change. Each push to `main` builds the apps and publishes them as
+**Ripit <version>** on the Releases page. Pushing again without changing the
+number replaces that release with fresh builds. The version also shows in the
+app's Options drawer.
+

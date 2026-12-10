@@ -13,9 +13,9 @@ import os
 
 from PIL import Image, ImageDraw
 
-DARK_BLADE = "#D8B48C"    # latte cream (Dark / Mocha)
-LIGHT_BLADE = "#6F4A2E"   # espresso brown (Light / Latte)
-TILE = "#241A15"          # dark roast, behind the app icon
+DARK_BLADE = "#E8E8EA"    # near-white, for Dark Mode
+LIGHT_BLADE = "#1F1F23"   # near-black, for Light Mode
+TILE = "#1C1C1E"          # dark tile behind the app icon
 PUPIL = "#E2553A"
 
 _SUPERSAMPLE = 4          # draw big, shrink down = smooth edges

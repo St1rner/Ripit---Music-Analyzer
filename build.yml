@@ -1,0 +1,159 @@
+# Builds Ripit for Windows, Mac and Linux every time you publish changes to the
+# main branch, tests each app, then puts all three on the repo's Releases page
+# as "Ripit <version>" (the number in version.py). Pushing again without
+# changing the version replaces that release with fresh builds.
+# ffmpeg, ffprobe and yt-dlp are downloaded fresh for each OS here, so they
+# never need to live in the repo.
+
+name: Build Ripit app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:   # also lets you start a build by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+          - os: macos-latest
+            label: Mac
+          - os: ubuntu-22.04    # older base = runs on more Linux versions
+            label: Linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------- Windows ----------
+      - name: Set up Python (Windows)
+        if: matrix.label == 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (Windows)
+        if: matrix.label == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p bin tmp
+          curl -fL "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -o tmp/ffmpeg.zip
+          unzip -q tmp/ffmpeg.zip -d tmp
+          cp tmp/ffmpeg-*/bin/ffmpeg.exe tmp/ffmpeg-*/bin/ffprobe.exe bin/
+          curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -o bin/yt-dlp.exe
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          pyinstaller --noconfirm --clean Ripit.spec
+
+      - name: Self-test (Windows)
+        if: matrix.label == 'Windows'
+        shell: bash
+        run: |
+          RIPIT_SELFTEST="$PWD/selftest.txt" dist/Ripit/Ripit.exe || status=$?
+          cat selftest.txt
+          exit ${status:-0}
+
+      - name: Package (Windows)
+        if: matrix.label == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Compress-Archive -Path dist/Ripit -DestinationPath out/Ripit-Windows.zip
+
+      # ---------- Mac ----------
+      - name: Set up Python (Mac)
+        if: matrix.label == 'Mac'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (Mac)
+        if: matrix.label == 'Mac'
+        run: |
+          chmod +x build_mac.sh
+          ./build_mac.sh
+
+      - name: Self-test (Mac)
+        if: matrix.label == 'Mac'
+        run: |
+          RIPIT_SELFTEST="$PWD/selftest.txt" dist_mac/Ripit.app/Contents/MacOS/Ripit || status=$?
+          cat selftest.txt
+          exit ${status:-0}
+
+      - name: Package (Mac)
+        if: matrix.label == 'Mac'
+        run: |
+          mkdir out
+          ditto -c -k --keepParent dist_mac/Ripit.app out/Ripit-Mac.zip   # keeps the app intact
+
+      # ---------- Linux ----------
+      - name: Build (Linux)
+        if: matrix.label == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-tk xz-utils
+          chmod +x build_linux.sh
+          ./build_linux.sh
+
+      - name: Self-test (Linux)
+        if: matrix.label == 'Linux'
+        run: |
+          RIPIT_SELFTEST="$PWD/selftest.txt" dist_linux/Ripit/Ripit || status=$?
+          cat selftest.txt
+          exit ${status:-0}
+
+      - name: Package (Linux)
+        if: matrix.label == 'Linux'
+        run: |
+          mkdir out
+          tar -czf out/Ripit-Linux.tar.gz -C dist_linux Ripit   # keeps file permissions
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ripit-${{ matrix.label }}
+          path: out/*
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(python3 -c 'import version; print(version.__version__)')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Name files with the version
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          cd out
+          for f in Ripit-*; do mv "$f" "Ripit-$v-${f#Ripit-}"; done
+          ls
+
+      - name: Publish Ripit ${{ steps.ver.outputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          gh release delete latest --yes --cleanup-tag || true      # old unnumbered release
+          gh release delete "v$v" --yes --cleanup-tag || true       # same version rebuilt
+          gh release create "v$v" out/* --target "${{ github.sha }}" --title "Ripit $v" --latest \
+            --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC').
+          - Windows: download Ripit-$v-Windows.zip, unzip, run Ripit\\Ripit.exe
+          - Mac (Apple chip): download Ripit-$v-Mac.zip, double-click to unzip, right-click Ripit > Open the first time
+          - Linux (x86_64): download Ripit-$v-Linux.tar.gz, then: tar -xzf Ripit-$v-Linux.tar.gz && ./Ripit/Ripit"
